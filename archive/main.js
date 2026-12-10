@@ -1,6 +1,6 @@
 /**
  * 🟡 VAULT-OS: GOLD EDITION
- * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback, Ghost Overlay Proxy
+ * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback, about:blank Launcher
  */
 
 const CONFIG = {
@@ -60,19 +60,18 @@ class VaultOS {
         }
     }
 
-    buildUrl(rawVal) {
+    resolveInput(rawVal) {
         const val = (rawVal || '').trim();
         if (!val) return null;
 
         const hasProtocol = /^https?:\/\//i.test(val);
         const looksLikeUrl = val.includes('.') && !val.includes(' ');
+        const isSearch = !looksLikeUrl;
         const targetUrl = looksLikeUrl
             ? (hasProtocol ? val : `https://${val}`)
             : `${CONFIG.searchEngine}${encodeURIComponent(val)}&kp=-1`;
 
-        return CONFIG.proxyPrefix
-            ? `${CONFIG.proxyPrefix}${encodeURIComponent(targetUrl)}`
-            : targetUrl;
+        return { targetUrl, isSearch };
     }
 
     setupProxy() {
@@ -81,10 +80,11 @@ class VaultOS {
 
         const trigger = () => {
             if (!input) return;
-            const label = input.value.trim();
-            const proxiedUrl = this.buildUrl(label);
-            if (!proxiedUrl) return;
-            this.openGhostOverlay(proxiedUrl, label || "GHOST_LINK");
+            const parsed = this.resolveInput(input.value);
+            if (!parsed) return;
+            this.launch(parsed.targetUrl, input.value.trim() || "TERMINAL SEARCH", {
+                directTop: parsed.isSearch && !CONFIG.proxyPrefix
+            });
         };
 
         if (input) {
@@ -101,90 +101,24 @@ class VaultOS {
         }
     }
 
-    openGhostOverlay(srcUrl, labelText = "GHOST_LINK") {
-        const existing = document.getElementById('ghost-overlay');
-        if (existing) existing.remove();
-
-        const overlay = document.createElement('div');
-        overlay.id = 'ghost-overlay';
-        Object.assign(overlay.style, {
-            position: 'fixed',
-            inset: '0',
-            width: '100vw',
-            height: '100vh',
-            background: '#000',
-            zIndex: '999999',
-            display: 'flex',
-            flexDirection: 'column'
-        });
-
-        const bar = document.createElement('div');
-        Object.assign(bar.style, {
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            background: '#111',
-            color: '#ffcc00',
-            borderBottom: '2px solid #ffcc00',
-            padding: '8px 12px',
-            fontFamily: "'Courier New', monospace",
-            fontSize: '12px'
-        });
-
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.innerText = '[✕] DISCONNECT GHOST_LINK';
-        Object.assign(closeBtn.style, {
-            background: '#ffcc00',
-            color: '#000',
-            border: 'none',
-            padding: '6px 12px',
-            fontWeight: 'bold',
-            fontFamily: "'Courier New', monospace",
-            cursor: 'pointer'
-        });
-        closeBtn.onclick = () => overlay.remove();
-
-        const titleSpan = document.createElement('span');
-        titleSpan.innerText = labelText;
-        Object.assign(titleSpan.style, {
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            marginLeft: '12px'
-        });
-
-        const iframe = document.createElement('iframe');
-        iframe.src = srcUrl;
-        iframe.referrerPolicy = 'no-referrer';
-        Object.assign(iframe.style, {
-            flex: '1',
-            width: '100%',
-            height: '100%',
-            border: 'none',
-            outline: 'none',
-            background: '#000'
-        });
-
-        bar.appendChild(closeBtn);
-        bar.appendChild(titleSpan);
-        overlay.appendChild(bar);
-        overlay.appendChild(iframe);
-        document.body.appendChild(overlay);
-    }
-
-    launch(url, title) {
+    launch(url, title, options = {}) {
         const proxiedUrl = CONFIG.proxyPrefix
             ? `${CONFIG.proxyPrefix}${encodeURIComponent(url)}`
             : url;
 
         const win = window.open('about:blank', '_blank');
         if (!win) {
-            this.openGhostOverlay(proxiedUrl, title || "VAULT_FILE");
+            alert("VAULT ACCESS DENIED: Enable Popups");
             return;
         }
 
-        win.document.title = "Google Drive";
+        win.document.title = "Google Drive"; // Stealth
+
+        if (options.directTop) {
+            win.location.replace(proxiedUrl);
+            return;
+        }
+
         win.document.body.style.margin = "0";
         win.document.body.style.background = "#000";
 
@@ -196,6 +130,7 @@ class VaultOS {
             width: '100vw',
             height: '100vh',
             border: 'none',
+            outline: 'none',
             background: '#000'
         });
         iframe.src = proxiedUrl;
