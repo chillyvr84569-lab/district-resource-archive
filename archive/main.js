@@ -1,13 +1,11 @@
 /**
- * VAULT-OS: GOLD EDITION
+ * 🟡 VAULT-OS: GOLD EDITION
  * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback, Ghost Overlay Proxy
  */
 
 const CONFIG = {
     jsonPath: './games.json',
-    // Set to a real web proxy prefix (e.g. 'https://your-proxy-domain/service/'),
-    // or keep '' for direct target URLs/search without a text relay.
-    proxyPrefix: '',
+    proxyPrefix: '', // Optional proxy prefix, e.g. 'https://your-proxy-host/service/'
     searchEngine: 'https://duckduckgo.com/?q=',
     ghostImage: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMTAxMDEwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZpbGw9IiNmZmNjMDAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHN0eWxlPSJkb21pbmFudC1iYXNlbGluZTptaWRkbGUiPltOTyBTSUdOQUxdPC90ZXh0Pjwvc3ZnPg=='
 };
@@ -62,13 +60,13 @@ class VaultOS {
         }
     }
 
-    buildProxyUrl(rawVal) {
+    buildUrl(rawVal) {
         const val = (rawVal || '').trim();
         if (!val) return null;
 
         const hasProtocol = /^https?:\/\//i.test(val);
-        const looksLikeDomain = val.includes('.') && !val.includes(' ');
-        const targetUrl = looksLikeDomain
+        const looksLikeUrl = val.includes('.') && !val.includes(' ');
+        const targetUrl = looksLikeUrl
             ? (hasProtocol ? val : `https://${val}`)
             : `${CONFIG.searchEngine}${encodeURIComponent(val)}&kp=-1`;
 
@@ -81,10 +79,10 @@ class VaultOS {
         const input = document.getElementById('proxy-input');
         const goBtn = document.getElementById('proxy-go-btn');
 
-        const triggerProxy = () => {
+        const trigger = () => {
             if (!input) return;
             const label = input.value.trim();
-            const proxiedUrl = this.buildProxyUrl(label);
+            const proxiedUrl = this.buildUrl(label);
             if (!proxiedUrl) return;
             this.openGhostOverlay(proxiedUrl, label || "GHOST_LINK");
         };
@@ -93,13 +91,13 @@ class VaultOS {
             input.addEventListener('keypress', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    triggerProxy();
+                    trigger();
                 }
             });
         }
 
         if (goBtn) {
-            goBtn.addEventListener('click', triggerProxy);
+            goBtn.addEventListener('click', trigger);
         }
     }
 
@@ -182,7 +180,7 @@ class VaultOS {
 
         const win = window.open('about:blank', '_blank');
         if (!win) {
-            this.openGhostOverlay(proxiedUrl, title || "TERMINAL SEARCH");
+            this.openGhostOverlay(proxiedUrl, title || "VAULT_FILE");
             return;
         }
 
