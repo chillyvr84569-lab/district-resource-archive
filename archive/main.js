@@ -1,20 +1,26 @@
 /**
- * 🟡 VAULT-OS: GOLD EDITION
+ * VAULT-OS: GOLD EDITION
  * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback, Ghost Overlay Proxy
  */
 
 const CONFIG = {
     jsonPath: './games.json',
-    proxyPrefix: 'https://api.allorigins.win/raw?url=',
+    // Set to a real web proxy prefix (e.g. 'https://your-proxy-domain/service/'),
+    // or keep '' for direct target URLs/search without a text relay.
+    proxyPrefix: '',
+    searchEngine: 'https://duckduckgo.com/?q=',
     ghostImage: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMTAxMDEwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZpbGw9IiNmZmNjMDAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHN0eWxlPSJkb21pbmFudC1iYXNlbGluZTptaWRkbGUiPltOTyBTSUdOQUxdPC90ZXh0Pjwvc3ZnPg=='
 };
 
 // --- STATUS BAR LOGIC ---
 function updateStatus() {
-    const now = new Date();
     const clockEl = document.getElementById('reactor-clock');
     if (clockEl) {
-        clockEl.innerText = `REACTOR TIME: ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+        const now = new Date();
+        const hh = now.getHours().toString().padStart(2, '0');
+        const mm = now.getMinutes().toString().padStart(2, '0');
+        const ss = now.getSeconds().toString().padStart(2, '0');
+        clockEl.innerText = `REACTOR TIME: ${hh}:${mm}:${ss}`;
     }
 
     const battEl = document.getElementById('battery-status');
@@ -32,7 +38,8 @@ setInterval(updateStatus, 1000);
 function switchTab(tabId, btn) {
     document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById(tabId).classList.add('active');
+    const tabEl = document.getElementById(tabId);
+    if (tabEl) tabEl.classList.add('active');
     if (btn) btn.classList.add('active');
 }
 
@@ -46,7 +53,8 @@ class VaultOS {
     async init() {
         this.setupProxy();
         try {
-            const res = await fetch(CONFIG.jsonPath);
+            const res = await fetch(`${CONFIG.jsonPath}?nocache=${Date.now()}`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             this.db = await res.json();
             this.render();
         } catch (e) {
@@ -54,28 +62,45 @@ class VaultOS {
         }
     }
 
-    buildUrl(rawVal) {
-        const val = rawVal.trim();
+    buildProxyUrl(rawVal) {
+        const val = (rawVal || '').trim();
         if (!val) return null;
-        const rawTarget = val.includes('.')
-            ? (val.startsWith('http') ? val : `https://${val}`)
-            : `https://duckduckgo.com/?q=${encodeURIComponent(val)}&kp=-1`;
+
+        const hasProtocol = /^https?:\/\//i.test(val);
+        const looksLikeDomain = val.includes('.') && !val.includes(' ');
+        const targetUrl = looksLikeDomain
+            ? (hasProtocol ? val : `https://${val}`)
+            : `${CONFIG.searchEngine}${encodeURIComponent(val)}&kp=-1`;
+
         return CONFIG.proxyPrefix
-            ? `${CONFIG.proxyPrefix}${encodeURIComponent(rawTarget)}`
-            : rawTarget;
+            ? `${CONFIG.proxyPrefix}${encodeURIComponent(targetUrl)}`
+            : targetUrl;
     }
 
     setupProxy() {
         const input = document.getElementById('proxy-input');
-        if (!input) return;
+        const goBtn = document.getElementById('proxy-go-btn');
 
-        input.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                const proxiedUrl = this.buildUrl(e.target.value);
-                if (!proxiedUrl) return;
-                this.openGhostOverlay(proxiedUrl, e.target.value.trim());
-            }
-        });
+        const triggerProxy = () => {
+            if (!input) return;
+            const label = input.value.trim();
+            const proxiedUrl = this.buildProxyUrl(label);
+            if (!proxiedUrl) return;
+            this.openGhostOverlay(proxiedUrl, label || "GHOST_LINK");
+        };
+
+        if (input) {
+            input.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    triggerProxy();
+                }
+            });
+        }
+
+        if (goBtn) {
+            goBtn.addEventListener('click', triggerProxy);
+        }
     }
 
     openGhostOverlay(srcUrl, labelText = "GHOST_LINK") {
@@ -161,8 +186,12 @@ class VaultOS {
             return;
         }
 
-        win.document.title = "Google Drive"; // Stealth
+        win.document.title = "Google Drive";
+        win.document.body.style.margin = "0";
+        win.document.body.style.background = "#000";
+
         const iframe = win.document.createElement('iframe');
+        iframe.referrerPolicy = 'no-referrer';
         Object.assign(iframe.style, {
             position: 'fixed',
             inset: '0',
@@ -171,7 +200,6 @@ class VaultOS {
             border: 'none',
             background: '#000'
         });
-        iframe.referrerPolicy = 'no-referrer';
         iframe.src = proxiedUrl;
         win.document.body.appendChild(iframe);
     }
@@ -183,7 +211,7 @@ class VaultOS {
             <div class="gold-card">
                 <img src="${item.thumb}" onerror="this.src='${CONFIG.ghostImage}'">
                 <div style="margin: 10px 0; font-size: 14px;">${item.title}</div>
-                <button class="btn-init" onclick="Vault.launch('${item.url}', '${item.title.replace(/'/g, "\\'")}')">ACCESS</button>
+                <button class="btn-init" onclick="Vault.launch('${item.url}', '${String(item.title).replace(/'/g, "\\'")}')">ACCESS</button>
             </div>
         `).join('');
     }
