@@ -1,13 +1,15 @@
 /**
- * 🟡 VAULT-OS: GOLD EDITION (ARCHIVE MODE)
+ * 🟡 VAULT-OS: GOLD EDITION (PROXY-FREE ARCHIVE)
  * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback,
- *           Live Search, Randomizer, Recently Played, about:blank Launcher
+ *           Live Search, Spin-the-Vault Randomizer, Recently Played,
+ *           about:blank Launcher ("Google Drive" cloak)
  */
 
 const CONFIG = {
     jsonPath: './games.json',
     recentKey: 'vault_os_recent_v1',
     maxRecent: 6,
+    cloakTitle: 'Google Drive',
     ghostImage: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMTAxMDEwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZpbGw9IiNmZmNjMDAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHN0eWxlPSJkb21pbmFudC1iYXNlbGluZTptaWRkbGUiPltOTyBTSUdOQUxdPC90ZXh0Pjwvc3ZnPg=='
 };
 
@@ -59,7 +61,11 @@ class VaultOS {
             this.db = await res.json();
             this.render();
         } catch (e) {
-            console.error("VAULT DATA CORRUPTED", e);
+            console.error('VAULT DATA CORRUPTED', e);
+            const grid = document.getElementById('games-grid');
+            if (grid) {
+                grid.innerHTML = '<div class="vault-empty">VAULT ARCHIVE OFFLINE — CHECK games.json</div>';
+            }
         }
     }
 
@@ -80,18 +86,18 @@ class VaultOS {
         try {
             localStorage.setItem(CONFIG.recentKey, JSON.stringify(this.recent));
         } catch {
-            // Ignore storage quota/sandbox errors
+            // Ignore storage restrictions
         }
         this.renderRecent();
     }
 
     setupControls() {
-        const input = document.getElementById('proxy-input');
-        const goBtn = document.getElementById('proxy-go-btn');
+        const input = document.getElementById('proxy-input') || document.getElementById('vault-search');
+        const goBtn = document.getElementById('proxy-go-btn') || document.getElementById('vault-launch-top');
         const randomBtn = document.getElementById('random-game-btn');
 
         if (input) {
-            input.placeholder = 'FILTER VAULT ARCHIVE...';
+            input.placeholder = 'SEARCH VAULT ARCHIVE...';
             input.addEventListener('input', (e) => {
                 this.filterQuery = e.target.value.trim().toLowerCase();
                 this.render();
@@ -118,7 +124,7 @@ class VaultOS {
         }
 
         if (randomBtn) {
-            randomBtn.addEventListener('click', () => this.launchRandom());
+            randomBtn.addEventListener('click', () => this.spinVault());
         }
     }
 
@@ -129,25 +135,51 @@ class VaultOS {
         );
     }
 
-    launchRandom() {
-        if (!this.db.length) return;
-        const pick = this.db[Math.floor(Math.random() * this.db.length)];
-        this.launch(pick.url, pick.title, pick.thumb);
+    spinVault() {
+        const pool = this.getFilteredGames().length ? this.getFilteredGames() : this.db;
+        if (!pool.length) return;
+
+        const cards = Array.from(document.querySelectorAll('#games-grid .gold-card'));
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+
+        if (!cards.length) {
+            this.launch(pick.url, pick.title, pick.thumb);
+            return;
+        }
+
+        let ticks = 0;
+        const maxTicks = 8;
+        const timer = setInterval(() => {
+            cards.forEach(c => c.classList.remove('vault-spin-highlight'));
+            const flashCard = cards[Math.floor(Math.random() * cards.length)];
+            if (flashCard) flashCard.classList.add('vault-spin-highlight');
+
+            ticks += 1;
+            if (ticks >= maxTicks) {
+                clearInterval(timer);
+                setTimeout(() => {
+                    cards.forEach(c => c.classList.remove('vault-spin-highlight'));
+                    this.launch(pick.url, pick.title, pick.thumb);
+                }, 180);
+            }
+        }, 70);
     }
 
     launch(url, title, thumb = '') {
         const win = window.open('about:blank', '_blank');
         if (!win) {
-            alert("VAULT ACCESS DENIED: Enable Popups");
+            alert('VAULT ACCESS DENIED: Enable Popups');
             return;
         }
 
-        win.document.title = "Google Drive";
-        win.document.body.style.margin = "0";
-        win.document.body.style.background = "#000";
+        win.document.title = CONFIG.cloakTitle;
+        win.document.body.style.margin = '0';
+        win.document.body.style.background = '#000';
+        win.document.body.style.overflow = 'hidden';
 
         const iframe = win.document.createElement('iframe');
         iframe.referrerPolicy = 'no-referrer';
+        iframe.allow = 'fullscreen; autoplay; gamepad';
         Object.assign(iframe.style, {
             position: 'fixed',
             inset: '0',
@@ -169,17 +201,27 @@ class VaultOS {
             .replace(/'/g, "\\'");
     }
 
+    escapeHtml(val) {
+        return String(val || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
     renderRecent() {
         const recentGrid = document.getElementById('recent-games-grid');
         if (!recentGrid) return;
+
         if (!this.recent.length) {
-            recentGrid.innerHTML = '<div style="opacity: 0.7; font-size: 12px;">NO RECENT LAUNCHES</div>';
+            recentGrid.innerHTML = '<div class="vault-empty">NO RECENT LAUNCHES</div>';
             return;
         }
+
         recentGrid.innerHTML = this.recent.map(item => `
-            <div class="gold-card">
-                <img src="${item.thumb || CONFIG.ghostImage}" onerror="this.src='${CONFIG.ghostImage}'">
-                <div style="margin: 10px 0; font-size: 14px;">${item.title}</div>
+            <div class="gold-card recent-card">
+                <img src="${this.escapeAttr(item.thumb || CONFIG.ghostImage)}" onerror="this.src='${CONFIG.ghostImage}'">
+                <div class="vault-card-title">${this.escapeHtml(item.title)}</div>
                 <button class="btn-init" onclick="Vault.launch('${this.escapeAttr(item.url)}', '${this.escapeAttr(item.title)}', '${this.escapeAttr(item.thumb)}')">RELAUNCH</button>
             </div>
         `).join('');
@@ -188,18 +230,25 @@ class VaultOS {
     render() {
         this.renderRecent();
         const grid = document.getElementById('games-grid');
+        const countEl = document.getElementById('vault-count');
         if (!grid) return;
 
         const items = this.getFilteredGames();
+        if (countEl) {
+            countEl.innerText = `ENTRIES: ${items.length}/${this.db.length}`;
+        }
+
         if (!items.length) {
-            grid.innerHTML = '<div style="opacity: 0.7; font-size: 13px;">NO MATCHING VAULT ENTRIES</div>';
+            grid.innerHTML = '<div class="vault-empty">NO MATCHING VAULT ENTRIES</div>';
             return;
         }
 
         grid.innerHTML = items.map(item => `
             <div class="gold-card">
-                <img src="${item.thumb}" onerror="this.src='${CONFIG.ghostImage}'">
-                <div style="margin: 10px 0; font-size: 14px;">${item.title}</div>
+                <div class="vault-thumb-wrap">
+                    <img src="${this.escapeAttr(item.thumb || CONFIG.ghostImage)}" onerror="this.src='${CONFIG.ghostImage}'">
+                </div>
+                <div class="vault-card-title">${this.escapeHtml(item.title)}</div>
                 <button class="btn-init" onclick="Vault.launch('${this.escapeAttr(item.url)}', '${this.escapeAttr(item.title)}', '${this.escapeAttr(item.thumb)}')">ACCESS</button>
             </div>
         `).join('');
@@ -207,4 +256,3 @@ class VaultOS {
 }
 
 const Vault = new VaultOS();
-
