@@ -1,20 +1,15 @@
 /**
- * 🟡 VAULT-OS: GOLD EDITION
- * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback, about:blank Launcher
+ * 🟡 VAULT-OS: GOLD EDITION (ARCHIVE MODE)
+ * Features: Power Monitoring, Reactor Clock, Ghost Image Fallback,
+ *           Live Search, Randomizer, Recently Played, about:blank Launcher
  */
 
 const CONFIG = {
     jsonPath: './games.json',
-    proxyOrigin: '', // e.g. 'https://your-proxy-domain.example'
-    proxyRoute: '/service/', // e.g. '/scramjet/' or '/uv/service/'
-    searchEngine: 'https://duckduckgo.com/?q=',
+    recentKey: 'vault_os_recent_v1',
+    maxRecent: 6,
     ghostImage: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMTAxMDEwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZpbGw9IiNmZmNjMDAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHN0eWxlPSJkb21pbmFudC1iYXNlbGluZTptaWRkbGUiPltOTyBTSUdOQUxdPC90ZXh0Pjwvc3ZnPg=='
 };
-
-// Swap this for your proxy backend's URL encoder (XOR, codec, etc.)
-function encodeForProxy(targetUrl) {
-    return encodeURIComponent(targetUrl);
-}
 
 // --- STATUS BAR LOGIC ---
 function updateStatus() {
@@ -51,11 +46,13 @@ function switchTab(tabId, btn) {
 class VaultOS {
     constructor() {
         this.db = [];
+        this.filterQuery = '';
+        this.recent = this.loadRecent();
         this.init();
     }
 
     async init() {
-        this.setupProxy();
+        this.setupControls();
         try {
             const res = await fetch(`${CONFIG.jsonPath}?nocache=${Date.now()}`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -66,146 +63,148 @@ class VaultOS {
         }
     }
 
-    resolveInput(rawVal) {
-        const val = (rawVal || '').trim();
-        if (!val) return null;
-
-        const hasProtocol = /^https?:\/\//i.test(val);
-        const looksLikeUrl = val.includes('.') && !val.includes(' ');
-        const isSearch = !looksLikeUrl;
-        const targetUrl = looksLikeUrl
-            ? (hasProtocol ? val : `https://${val}`)
-            : `${CONFIG.searchEngine}${encodeURIComponent(val)}&kp=-1`;
-
-        return { targetUrl, isSearch };
+    loadRecent() {
+        try {
+            const raw = localStorage.getItem(CONFIG.recentKey);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
     }
 
-    resolveProxyUrl(rawUrl) {
-        if (!CONFIG.proxyOrigin) return rawUrl;
-        const base = CONFIG.proxyOrigin.replace(/\/+$/, '');
-        const route = CONFIG.proxyRoute.replace(/^\/+|\/+$/g, '');
-        return `${base}/${route}/${encodeForProxy(rawUrl)}`;
+    saveRecent(item) {
+        const filtered = this.recent.filter(entry => entry.url !== item.url);
+        filtered.unshift({ title: item.title, url: item.url, thumb: item.thumb || '' });
+        this.recent = filtered.slice(0, CONFIG.maxRecent);
+        try {
+            localStorage.setItem(CONFIG.recentKey, JSON.stringify(this.recent));
+        } catch {
+            // Ignore storage quota/sandbox errors
+        }
+        this.renderRecent();
     }
 
-    setupProxy() {
+    setupControls() {
         const input = document.getElementById('proxy-input');
         const goBtn = document.getElementById('proxy-go-btn');
-
-        const trigger = () => {
-            if (!input) return;
-            const parsed = this.resolveInput(input.value);
-            if (!parsed) return;
-            this.launch(parsed.targetUrl, input.value.trim() || "TERMINAL SEARCH", {
-                isSearch: parsed.isSearch
-            });
-        };
+        const randomBtn = document.getElementById('random-game-btn');
 
         if (input) {
-            input.addEventListener('keypress', (e) => {
+            input.placeholder = 'FILTER VAULT ARCHIVE...';
+            input.addEventListener('input', (e) => {
+                this.filterQuery = e.target.value.trim().toLowerCase();
+                this.render();
+            });
+            input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    trigger();
+                    const matches = this.getFilteredGames();
+                    if (matches.length > 0) {
+                        this.launch(matches[0].url, matches[0].title, matches[0].thumb);
+                    }
                 }
             });
         }
 
         if (goBtn) {
-            goBtn.addEventListener('click', trigger);
+            goBtn.innerText = 'LAUNCH TOP';
+            goBtn.addEventListener('click', () => {
+                const matches = this.getFilteredGames();
+                if (matches.length > 0) {
+                    this.launch(matches[0].url, matches[0].title, matches[0].thumb);
+                }
+            });
+        }
+
+        if (randomBtn) {
+            randomBtn.addEventListener('click', () => this.launchRandom());
         }
     }
 
-    launch(url, title, options = {}) {
-        const hasProxy = Boolean(CONFIG.proxyOrigin);
-        const finalUrl = this.resolveProxyUrl(url);
+    getFilteredGames() {
+        if (!this.filterQuery) return this.db;
+        return this.db.filter(item =>
+            String(item.title || '').toLowerCase().includes(this.filterQuery)
+        );
+    }
+
+    launchRandom() {
+        if (!this.db.length) return;
+        const pick = this.db[Math.floor(Math.random() * this.db.length)];
+        this.launch(pick.url, pick.title, pick.thumb);
+    }
+
+    launch(url, title, thumb = '') {
         const win = window.open('about:blank', '_blank');
         if (!win) {
             alert("VAULT ACCESS DENIED: Enable Popups");
             return;
         }
 
-        win.document.title = "Google Drive"; // Stealth
-
-        if (!hasProxy && options.isSearch) {
-            win.location.replace(finalUrl);
-            return;
-        }
-
+        win.document.title = "Google Drive";
         win.document.body.style.margin = "0";
         win.document.body.style.background = "#000";
-
-        const bar = win.document.createElement('div');
-        Object.assign(bar.style, {
-            position: 'fixed',
-            top: '0',
-            left: '0',
-            right: '0',
-            height: '36px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '0 12px',
-            background: '#111',
-            color: '#ffcc00',
-            borderBottom: '1px solid #ffcc00',
-            fontFamily: "'Courier New', monospace",
-            fontSize: '12px',
-            zIndex: '2'
-        });
-
-        const label = win.document.createElement('span');
-        label.textContent = hasProxy ? (title || "GHOST_LINK") : `${title || "DIRECT"} (NO PROXY CONFIGURED)`;
-        label.style.overflow = 'hidden';
-        label.style.textOverflow = 'ellipsis';
-        label.style.whiteSpace = 'nowrap';
-
-        const directLink = win.document.createElement('a');
-        directLink.href = finalUrl;
-        directLink.target = '_blank';
-        directLink.rel = 'noopener noreferrer';
-        directLink.textContent = 'OPEN DIRECT';
-        Object.assign(directLink.style, {
-            color: '#000',
-            background: '#ffcc00',
-            padding: '4px 8px',
-            textDecoration: 'none',
-            fontWeight: 'bold',
-            marginLeft: '12px',
-            flexShrink: '0'
-        });
 
         const iframe = win.document.createElement('iframe');
         iframe.referrerPolicy = 'no-referrer';
         Object.assign(iframe.style, {
             position: 'fixed',
-            top: '36px',
-            left: '0',
-            right: '0',
-            bottom: '0',
+            inset: '0',
             width: '100vw',
-            height: 'calc(100vh - 36px)',
+            height: '100vh',
             border: 'none',
             outline: 'none',
             background: '#000'
         });
-        iframe.src = finalUrl;
-
-        bar.appendChild(label);
-        bar.appendChild(directLink);
-        win.document.body.appendChild(bar);
+        iframe.src = url;
         win.document.body.appendChild(iframe);
+
+        this.saveRecent({ title, url, thumb });
+    }
+
+    escapeAttr(val) {
+        return String(val || '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'");
+    }
+
+    renderRecent() {
+        const recentGrid = document.getElementById('recent-games-grid');
+        if (!recentGrid) return;
+        if (!this.recent.length) {
+            recentGrid.innerHTML = '<div style="opacity: 0.7; font-size: 12px;">NO RECENT LAUNCHES</div>';
+            return;
+        }
+        recentGrid.innerHTML = this.recent.map(item => `
+            <div class="gold-card">
+                <img src="${item.thumb || CONFIG.ghostImage}" onerror="this.src='${CONFIG.ghostImage}'">
+                <div style="margin: 10px 0; font-size: 14px;">${item.title}</div>
+                <button class="btn-init" onclick="Vault.launch('${this.escapeAttr(item.url)}', '${this.escapeAttr(item.title)}', '${this.escapeAttr(item.thumb)}')">RELAUNCH</button>
+            </div>
+        `).join('');
     }
 
     render() {
+        this.renderRecent();
         const grid = document.getElementById('games-grid');
         if (!grid) return;
-        grid.innerHTML = this.db.map(item => `
+
+        const items = this.getFilteredGames();
+        if (!items.length) {
+            grid.innerHTML = '<div style="opacity: 0.7; font-size: 13px;">NO MATCHING VAULT ENTRIES</div>';
+            return;
+        }
+
+        grid.innerHTML = items.map(item => `
             <div class="gold-card">
                 <img src="${item.thumb}" onerror="this.src='${CONFIG.ghostImage}'">
                 <div style="margin: 10px 0; font-size: 14px;">${item.title}</div>
-                <button class="btn-init" onclick="Vault.launch('${item.url}', '${String(item.title).replace(/'/g, "\\'")}')">ACCESS</button>
+                <button class="btn-init" onclick="Vault.launch('${this.escapeAttr(item.url)}', '${this.escapeAttr(item.title)}', '${this.escapeAttr(item.thumb)}')">ACCESS</button>
             </div>
         `).join('');
     }
 }
 
 const Vault = new VaultOS();
+
