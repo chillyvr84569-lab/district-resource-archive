@@ -5,7 +5,7 @@
 
 const CONFIG = {
     jsonPath: './games.json',
-    proxyOrigin: '', // e.g. 'https://your-proxy.example.com'
+    proxyOrigin: '', // e.g. 'https://your-proxy-domain.example'
     proxyRoute: '/service/', // e.g. '/scramjet/' or '/uv/service/'
     searchEngine: 'https://duckduckgo.com/?q=',
     ghostImage: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMjAwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMTAxMDEwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZpbGw9IiNmZmNjMDAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHN0eWxlPSJkb21pbmFudC1iYXNlbGluZTptaWRkbGUiPltOTyBTSUdOQUxdPC90ZXh0Pjwvc3ZnPg=='
@@ -96,7 +96,7 @@ class VaultOS {
             const parsed = this.resolveInput(input.value);
             if (!parsed) return;
             this.launch(parsed.targetUrl, input.value.trim() || "TERMINAL SEARCH", {
-                directTop: parsed.isSearch && !CONFIG.proxyOrigin
+                isSearch: parsed.isSearch
             });
         };
 
@@ -115,6 +115,7 @@ class VaultOS {
     }
 
     launch(url, title, options = {}) {
+        const hasProxy = Boolean(CONFIG.proxyOrigin);
         const finalUrl = this.resolveProxyUrl(url);
         const win = window.open('about:blank', '_blank');
         if (!win) {
@@ -124,7 +125,7 @@ class VaultOS {
 
         win.document.title = "Google Drive"; // Stealth
 
-        if (options.directTop) {
+        if (!hasProxy && options.isSearch) {
             win.location.replace(finalUrl);
             return;
         }
@@ -132,12 +133,79 @@ class VaultOS {
         win.document.body.style.margin = "0";
         win.document.body.style.background = "#000";
 
+        const bar = win.document.createElement('div');
+        Object.assign(bar.style, {
+            position: 'fixed',
+            top: '0',
+            left: '0',
+            right: '0',
+            height: '36px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0 12px',
+            background: '#111',
+            color: '#ffcc00',
+            borderBottom: '1px solid #ffcc00',
+            fontFamily: "'Courier New', monospace",
+            fontSize: '12px',
+            zIndex: '2'
+        });
+
+        const label = win.document.createElement('span');
+        label.textContent = hasProxy ? (title || "GHOST_LINK") : `${title || "DIRECT"} (NO PROXY CONFIGURED)`;
+        label.style.overflow = 'hidden';
+        label.style.textOverflow = 'ellipsis';
+        label.style.whiteSpace = 'nowrap';
+
+        const directLink = win.document.createElement('a');
+        directLink.href = finalUrl;
+        directLink.target = '_blank';
+        directLink.rel = 'noopener noreferrer';
+        directLink.textContent = 'OPEN DIRECT';
+        Object.assign(directLink.style, {
+            color: '#000',
+            background: '#ffcc00',
+            padding: '4px 8px',
+            textDecoration: 'none',
+            fontWeight: 'bold',
+            marginLeft: '12px',
+            flexShrink: '0'
+        });
+
         const iframe = win.document.createElement('iframe');
         iframe.referrerPolicy = 'no-referrer';
         Object.assign(iframe.style, {
             position: 'fixed',
-            inset: '0',
+            top: '36px',
+            left: '0',
+            right: '0',
+            bottom: '0',
             width: '100vw',
-            height: '100vh',
+            height: 'calc(100vh - 36px)',
             border: 'none',
-            outline: 'none
+            outline: 'none',
+            background: '#000'
+        });
+        iframe.src = finalUrl;
+
+        bar.appendChild(label);
+        bar.appendChild(directLink);
+        win.document.body.appendChild(bar);
+        win.document.body.appendChild(iframe);
+    }
+
+    render() {
+        const grid = document.getElementById('games-grid');
+        if (!grid) return;
+        grid.innerHTML = this.db.map(item => `
+            <div class="gold-card">
+                <img src="${item.thumb}" onerror="this.src='${CONFIG.ghostImage}'">
+                <div style="margin: 10px 0; font-size: 14px;">${item.title}</div>
+                <button class="btn-init" onclick="Vault.launch('${item.url}', '${String(item.title).replace(/'/g, "\\'")}')">ACCESS</button>
+            </div>
+        `).join('');
+    }
+}
+
+const Vault = new VaultOS();
